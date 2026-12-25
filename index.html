@@ -104,12 +104,15 @@ form button{min-width:104px;padding:12px 20px}
   <form id="form"><input id="text" maxlength="1000" autocomplete="off" placeholder="پیامت رو اینجا بنویس… ( /1 نمایش • /0 قفل )"><button>بفرست</button></form>
 </section>
 <script>
-// آدرس دیتابیس فایربیس خودت را اینجا بگذار (بدون / در آخر)
-const DB = "https://YOUR-PROJECT-default-rtdb.firebaseio.com";
+// تنظیمات پروژه Supabase را اینجا وارد کن.
+// anon/publishable key برای استفاده در مرورگر طراحی شده؛ هرگز service_role key را قرار نده.
+const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+const SUPABASE_ANON_KEY = "YOUR-SUPABASE-ANON-KEY";
+const sbHeaders = { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY };
 
 const $ = id => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
 const ABC = "ابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی۰۱۲۳۴۵۶۷۸۹";
-let aad, key, url, me, show = false, msgs = [], lockAt = 0;
+let aad, key, roomId, me, show = false, msgs = [], lockAt = 0;
 const HINT = "🔒 دستور /1 نمایش، دستور /0 پنهان";
 const junk = n => Array.from({length:n}, () => ABC[Math.random()*ABC.length|0]).join("");
 const b64 = a => btoa(String.fromCharCode(...a));
@@ -125,7 +128,7 @@ async function login(){
       {name:"PBKDF2", hash:"SHA-256", iterations:600000, salt:enc.encode("daftar-ramz|"+DB)}, base, 512));
     key = await crypto.subtle.importKey("raw", bits.slice(0,32), "AES-GCM", false, ["encrypt","decrypt"]);
     const room = [...bits.slice(32)].map(x => x.toString(16).padStart(2,"0")).join("");
-    url = `${DB}/rooms/${room}.json`;
+    roomId = room;
     aad = enc.encode(room); // هر پیام فقط در همین اتاق باز می‌شود
     await load();
     try{ localStorage.setItem("name", me); }catch(x){}
@@ -136,11 +139,13 @@ async function login(){
 
 let last = "";
 async function load(){
-  const r = await fetch(url);
+  const endpoint = `${SUPABASE_URL}/rest/v1/room_messages?room_id=eq.${encodeURIComponent(roomId)}&select=d&order=created_at.asc`;
+  const r = await fetch(endpoint, {headers: sbHeaders});
   if(!r.ok) throw 0;
-  const t = await r.text();
+  const rows = await r.json();
+  const t = JSON.stringify(rows);
   if(!show) $("status").textContent = HINT;
-  if(t !== last){ last = t; msgs = Object.values(JSON.parse(t) || {}); await render(); }
+  if(t !== last){ last = t; msgs = rows || []; await render(); }
 }
 
 async function render(animate){
@@ -212,7 +217,11 @@ $("form").onsubmit = async e => {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const c = new Uint8Array(await crypto.subtle.encrypt(
       {name:"AES-GCM", iv, additionalData:aad}, key, pad(JSON.stringify({n:me, t:raw, d:Date.now()}))));
-    const r = await fetch(url, {method:"POST", body:JSON.stringify({d:b64(new Uint8Array([...iv,...c]))})});
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/room_messages`, {
+      method:"POST",
+      headers:{...sbHeaders, "Content-Type":"application/json", "Prefer":"return=minimal"},
+      body:JSON.stringify({room_id:roomId, d:b64(new Uint8Array([...iv,...c]))})
+    });
     if(!r.ok) throw 0;
     $("text").value = "";
     await load();
